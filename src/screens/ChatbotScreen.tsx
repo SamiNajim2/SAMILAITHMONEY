@@ -16,11 +16,10 @@ import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
-import { RootStackParamList, ROOM_TYPE_LABELS, ChatMessage } from '../types';
+import { RootStackParamList, ROOM_TYPE_LABELS } from '../types';
 import { useProjectStore } from '../store/projectStore';
 import { sendChatMessage, generateDesignBrief, getInitialGreeting } from '../services/openai';
 import ChatMessageComponent from '../components/ChatMessage';
@@ -43,7 +42,7 @@ const QUICK_PROMPTS = [
 
 export default function ChatbotScreen({ navigation, route }: Props) {
   const { projectId } = route.params;
-  const { getProject, addChatMessage, setDesignBrief, updateProject } = useProjectStore();
+  const { getProject, addChatMessage, setDesignBrief } = useProjectStore();
 
   const project = getProject(projectId);
   const [inputText, setInputText] = useState('');
@@ -111,19 +110,29 @@ export default function ChatbotScreen({ navigation, route }: Props) {
     setIsTyping(false);
   }, [inputText, pendingImageUri, project, projectId]);
 
-  const handlePickImage = useCallback(async () => {
+  const handlePickImage = useCallback(() => {
     Alert.alert('Add Image Reference', undefined, [
       {
         text: 'Camera',
         onPress: async () => {
-          const r = await ImagePicker.launchCameraAsync({ quality: 0.8 });
+          const { status } = await ImagePicker.requestCameraPermissionsAsync();
+          if (status !== 'granted') {
+            Alert.alert('Permission Required', 'Camera access is needed to take a photo.');
+            return;
+          }
+          const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
           if (!r.canceled) setPendingImageUri(r.assets[0].uri);
         },
       },
       {
         text: 'Photo Library',
         onPress: async () => {
-          const r = await ImagePicker.launchImageLibraryAsync({ quality: 0.8 });
+          const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+          if (status !== 'granted') {
+            Alert.alert('Permission Required', 'Photo library access is needed to select a photo.');
+            return;
+          }
+          const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
           if (!r.canceled) setPendingImageUri(r.assets[0].uri);
         },
       },
@@ -258,7 +267,7 @@ export default function ChatbotScreen({ navigation, route }: Props) {
               multiline
               maxLength={500}
               returnKeyType="send"
-              blurOnSubmit={false}
+              submitBehavior="newline"
             />
 
             <Pressable

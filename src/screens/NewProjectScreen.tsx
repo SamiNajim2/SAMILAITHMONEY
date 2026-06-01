@@ -11,7 +11,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import Animated, { FadeInDown, FadeIn, SlideInRight } from 'react-native-reanimated';
+import Animated, { FadeInDown, SlideInRight } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -22,7 +22,7 @@ import { RootStackParamList, RoomType, ROOM_TYPE_LABELS, ROOM_TYPE_ICONS } from 
 import { useProjectStore } from '../store/projectStore';
 import { analyzeRoom } from '../services/openai';
 import AnimatedButton from '../components/AnimatedButton';
-import { colors, gradients, spacing, typography, borderRadius, shadows } from '../theme';
+import { colors, gradients, spacing, typography, borderRadius } from '../theme';
 
 type Props = {
   navigation: NativeStackNavigationProp<RootStackParamList, 'NewProject'>;
@@ -45,24 +45,64 @@ export default function NewProjectScreen({ navigation }: Props) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
 
   const pickImage = useCallback(async (source: 'camera' | 'gallery') => {
+    if (source === 'camera') {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Camera access is needed to take a photo.');
+        return;
+      }
+    } else {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Photo library access is needed to select a photo.');
+        return;
+      }
+    }
+
     const result =
       source === 'camera'
-        ? await ImagePicker.launchCameraAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.85 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.85 });
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85 });
 
     if (!result.canceled && result.assets[0]) {
       setImageUri(result.assets[0].uri);
     }
   }, []);
 
-  const pickDocument = useCallback(async () => {
-    const result = await DocumentPicker.getDocumentAsync({
-      type: ['application/pdf', 'image/*'],
-      multiple: true,
-    });
-    if (!result.canceled) {
-      setAdditionalFiles((prev) => [...prev, ...result.assets.map((a) => a.uri)]);
-    }
+  const pickDocument = useCallback(() => {
+    Alert.alert('Add Reference Files', 'Choose a source', [
+      {
+        text: 'Photo Library',
+        onPress: async () => {
+          const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+          if (status !== 'granted') {
+            Alert.alert('Permission Required', 'Photo library access is needed to select photos.');
+            return;
+          }
+          const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.85,
+            allowsMultipleSelection: true,
+          });
+          if (!result.canceled) {
+            setAdditionalFiles((prev) => [...prev, ...result.assets.map((a) => a.uri)]);
+          }
+        },
+      },
+      {
+        text: 'Files (PDF)',
+        onPress: async () => {
+          const result = await DocumentPicker.getDocumentAsync({
+            type: ['application/pdf'],
+            multiple: true,
+          });
+          if (!result.canceled) {
+            setAdditionalFiles((prev) => [...prev, ...result.assets.map((a) => a.uri)]);
+          }
+        },
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   }, []);
 
   const handlePickImage = () => {
@@ -74,7 +114,6 @@ export default function NewProjectScreen({ navigation }: Props) {
   };
 
   const canProceedStep1 = selectedRoom !== null;
-  const canProceedStep2 = true;
 
   const handleContinue = async () => {
     if (step === 1) {
