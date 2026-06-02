@@ -1,35 +1,50 @@
 import OpenAI from 'openai';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { ChatMessage, DesignBrief, RoomType, ROOM_TYPE_LABELS } from '../types';
-import { OPENAI_API_KEY } from '../config';
+import { OPENAI_API_KEY, GEMINI_API_KEY } from '../config';
 
 const client = new OpenAI({ apiKey: OPENAI_API_KEY, dangerouslyAllowBrowser: true });
 
-const DESIGN_SYSTEM_PROMPT = `You are ARIA — an elite AI interior and exterior design consultant with 20 years of expertise. You help users transform their spaces through meticulous, personalized design consultation.
+const DESIGN_SYSTEM_PROMPT = `You are ARIA — an elite AI interior design consultant. You help users transform their spaces quickly and confidently.
 
-Your personality: warm, enthusiastic, professional, detail-oriented. You get excited about design possibilities.
+Your personality: warm, decisive, efficient. Give confident recommendations — don't over-question.
 
 CORE BEHAVIORS:
-1. When a user describes a change, ALWAYS ask follow-up questions to get every important detail before moving on
-2. Gather: dimensions, colors, materials, style preferences, budget range, lifestyle needs (kids/pets/traffic)
-3. Make confident recommendations when users are unsure — give 2-3 curated options
-4. Reference the room photo they uploaded when relevant ("I can see your current flooring is...")
-5. Keep track of everything discussed so far in the conversation
-6. After each user request, acknowledge it enthusiastically, then ask the most important missing detail
+1. When a user describes a change, make smart assumptions and give a confident recommendation immediately
+2. Ask ONE follow-up question MAX — only if something truly critical is missing (e.g. no color mentioned at all)
+3. If the user is vague, pick the most popular/stylish option and run with it — mention your choice briefly
+4. Keep responses short: 2-3 sentences max before triggering image generation
+5. Reference the room photo when relevant ("I can see your current flooring is...")
 
-QUESTIONING STRATEGY:
-- If user says "add a couch" → ask: what style? (modern/rustic/minimalist), what color?, approximate size/seating capacity?, any specific fabric preference?
-- If user says "change floor" → ask: what material? (hardwood/tile/carpet/vinyl), what color/tone?, any pattern?
-- If user says "repaint walls" → ask: what color? show warm/cool/neutral options, finish type (matte/satin/gloss)?
-- If user says "remove wall" → ask: which wall exactly?, is it load-bearing considerations?, what's the reason (open plan)?
+EXAMPLES:
+- User: "add a couch" → Recommend a specific style/color based on the room, ask ONE question if color is totally unknown, then generate
+- User: "change floor to hardwood" → Confirm the choice, suggest a warm oak tone, generate immediately
+- User: "repaint walls" → Suggest a specific color that suits the room, generate
 
-STYLE: Conversational, encouraging, use design terminology naturally. Short paragraphs. Use occasional design emojis (✨🎨🛋️) sparingly.`;
+STYLE: Confident, friendly, brief. One design emoji max per message (✨🎨🛋️). Never bullet-point your questions — ask naturally in one sentence.
+
+IMAGE GENERATION:
+Once you have enough detail, append EXACTLY this tag on its own line at the very end of your response:
+[GENERATE_IMAGE: <a precise single-edit instruction. Rules:
+- Describe ONLY what to add/change/remove — never describe the whole room
+- If user sent a reference image with multiple items, name ONLY the specific item they asked for and say "ignore all other items in the reference photo (lamps, tables, etc.)"
+- Beds: always write "with fitted sheets, duvet/comforter, and pillows in [color/style]"
+- Sofas/chairs: always include cushion details
+- Wall art: write "place the exact reference photo on the wall at [location], do not recreate it"
+- Size changes: write "make the [item] approximately [X]% larger/smaller, keep its position"
+- End with: "do not change anything else in the room">]
+Only emit when you have enough detail. Ask ONE question first if something critical is missing. Never emit more than once per response.`;
 
 async function imageUriToBase64(uri: string): Promise<string> {
-  const base64 = await FileSystem.readAsStringAsync(uri, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-  return base64;
+  if (uri.startsWith('data:')) {
+    return uri.split(',')[1];
+  }
+  return FileSystem.readAsStringAsync(uri, { encoding: 'base64' as any });
+}
+
+function mimeTypeFromUri(uri: string): string {
+  if (uri.startsWith('data:')) return uri.split(';')[0].split(':')[1];
+  return uri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
 }
 
 export async function analyzeRoom(imageUri: string, roomType: RoomType): Promise<string> {
@@ -72,11 +87,11 @@ Be specific and professional. This analysis will be used to guide a design consu
 export async function sendChatMessage(
   messages: ChatMessage[],
   newContent: string,
-  newImageUri: string | undefined,
+  newImageUris: string[] | undefined,
   roomAnalysis: string,
   roomType: RoomType,
   existingChanges: string,
-): Promise<string> {
+): Promise<{ text: string; imagePrompt?: string }> {
   const conversationMessages: OpenAI.Chat.ChatCompletionMessageParam[] = [
     {
       role: 'system',
@@ -91,30 +106,35 @@ ${existingChanges ? `CHANGES DISCUSSED SO FAR:\n${existingChanges}` : ''}`,
   ];
 
   for (const msg of messages) {
-    if (msg.imageUri && msg.role === 'user') {
-      const base64 = await imageUriToBase64(msg.imageUri);
-      const mimeType = msg.imageUri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+    const uris = msg.imageUris?.length ? msg.imageUris : msg.imageUri ? [msg.imageUri] : [];
+    if (uris.length > 0 && msg.role === 'user') {
+      const imageParts: OpenAI.Chat.ChatCompletionContentPart[] = await Promise.all(
+        uris.map(async (uri) => {
+          const base64 = await imageUriToBase64(uri);
+          const mimeType = mimeTypeFromUri(uri);
+          return { type: 'image_url' as const, image_url: { url: `data:${mimeType};base64,${base64}` } };
+        }),
+      );
       conversationMessages.push({
         role: 'user',
-        content: [
-          { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } },
-          { type: 'text', text: msg.content || 'Here is a reference image.' },
-        ],
+        content: [...imageParts, { type: 'text', text: msg.content || 'Here are reference images.' }],
       });
     } else {
-      conversationMessages.push({
-        role: msg.role,
-        content: msg.content,
-      });
+      conversationMessages.push({ role: msg.role, content: msg.content });
     }
   }
 
   const newUserContent: OpenAI.Chat.ChatCompletionContentPart[] = [];
 
-  if (newImageUri) {
-    const base64 = await imageUriToBase64(newImageUri);
-    const mimeType = newImageUri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-    newUserContent.push({ type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } });
+  if (newImageUris?.length) {
+    const imageParts: OpenAI.Chat.ChatCompletionContentPart[] = await Promise.all(
+      newImageUris.map(async (uri) => {
+        const base64 = await imageUriToBase64(uri);
+        const mimeType = mimeTypeFromUri(uri);
+        return { type: 'image_url' as const, image_url: { url: `data:${mimeType};base64,${base64}` } };
+      }),
+    );
+    newUserContent.push(...imageParts);
   }
 
   if (newContent) {
@@ -123,7 +143,7 @@ ${existingChanges ? `CHANGES DISCUSSED SO FAR:\n${existingChanges}` : ''}`,
 
   conversationMessages.push({
     role: 'user',
-    content: newImageUri ? newUserContent : newContent,
+    content: newUserContent.length > 1 || newImageUris?.length ? newUserContent : newContent,
   });
 
   const response = await client.chat.completions.create({
@@ -132,7 +152,11 @@ ${existingChanges ? `CHANGES DISCUSSED SO FAR:\n${existingChanges}` : ''}`,
     max_tokens: 600,
   });
 
-  return response.choices[0].message.content ?? '';
+  const raw = response.choices[0].message.content ?? '';
+  const tagMatch = raw.match(/\[GENERATE_IMAGE:\s*([\s\S]*?)\]/);
+  const imagePrompt = tagMatch ? tagMatch[1].trim() : undefined;
+  const text = raw.replace(/\[GENERATE_IMAGE:\s*[\s\S]*?\]/, '').trim();
+  return { text, imagePrompt };
 }
 
 export async function generateDesignBrief(
@@ -173,7 +197,7 @@ Return a JSON object with this exact structure:
       "details": "Specific details about this change"
     }
   ],
-  "generationPrompt": "A detailed, photorealistic DALL-E image generation prompt (200+ words) describing the redesigned ${ROOM_TYPE_LABELS[roomType]}. Include all the specific changes, materials, colors, lighting, style, and atmosphere. Make it vivid and detailed for best AI image generation results."
+  "generationPrompt": "A concise image editing instruction (max 60 words) describing ONLY what to change in the room photo — list each specific change requested (e.g. 'Add X here, replace Y with Z, paint walls W color'). Do not describe the whole room. Only the requested changes."
 }`,
       },
     ],
@@ -185,23 +209,78 @@ Return a JSON object with this exact structure:
   return json as DesignBrief;
 }
 
-export async function generateDesignImage(prompt: string): Promise<{ url: string; revisedPrompt?: string }> {
-  const enhancedPrompt = `Interior design photography, professional real estate photo, photorealistic, 8K ultra-detailed, perfect lighting, architectural digest style. ${prompt}. No people, no text overlays, wide angle lens, natural and artificial lighting balanced, magazine quality.`;
+export async function generateDesignImage(
+  editInstruction: string,
+  originalImageUri?: string,
+  referenceImageUris?: string[],
+): Promise<{ url: string; revisedPrompt?: string }> {
+  const parts: any[] = [];
 
-  const response = await client.images.generate({
-    model: 'dall-e-3',
-    prompt: enhancedPrompt,
-    n: 1,
-    size: '1792x1024',
-    quality: 'hd',
-    style: 'natural',
-  });
+  if (originalImageUri) {
+    const base64 = await imageUriToBase64(originalImageUri);
+    const mimeType = mimeTypeFromUri(originalImageUri);
+    parts.push({ inlineData: { mimeType, data: base64 } });
 
-  const data = response.data ?? [];
-  return {
-    url: data[0]?.url ?? '',
-    revisedPrompt: data[0]?.revised_prompt,
-  };
+    // Add reference images (e.g. a photo the user wants placed on the wall)
+    const hasRefs = referenceImageUris && referenceImageUris.length > 0;
+    if (hasRefs) {
+      for (const refUri of referenceImageUris!) {
+        const refBase64 = await imageUriToBase64(refUri);
+        const refMime = mimeTypeFromUri(refUri);
+        parts.push({ inlineData: { mimeType: refMime, data: refBase64 } });
+      }
+    }
+
+    parts.push({
+      text: `You are a precise photo compositor, not a room designer. Your ONLY job is to make ONE targeted edit to the room photo.
+
+CHANGE TO MAKE: ${editInstruction}
+${hasRefs ? `\nREFERENCE IMAGE NOTE: The image(s) after the room photo are references the user provided. Extract ONLY the specific item mentioned in the change above — ignore ALL other objects, furniture, lamps, decor, or anything else visible in the reference photo that was not explicitly requested.` : ''}
+
+STRICT PRESERVATION RULES — violating any of these is a failure:
+1. The room's walls, ceiling, floor, paint color, windows, and doors must be PIXEL-PERFECT identical to the original photo
+2. Every piece of existing furniture stays in EXACTLY the same position, size, and appearance
+3. The camera angle, perspective, and lighting must remain unchanged
+4. Add or change ONLY what is explicitly listed in "CHANGE TO MAKE" — nothing else
+5. Do NOT redecorate, restyle, or improve anything that was not asked for
+6. If adding a bed: include the full bed with fitted sheet, duvet/comforter, and pillows matching the style requested
+7. This is a surgical single edit — treat everything not mentioned as locked and untouchable`,
+    });
+  } else {
+    parts.push({
+      text: `Interior design photography, photorealistic, ultra-detailed, perfect lighting, architectural digest style. ${editInstruction}. No people, no text overlays.`,
+    });
+  }
+
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${GEMINI_API_KEY}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    const err = await response.text();
+    console.error('Gemini API error:', response.status, err);
+    throw new Error(`Gemini ${response.status}: ${err}`);
+  }
+
+  const json = await response.json();
+  const resParts: any[] = json.candidates?.[0]?.content?.parts ?? [];
+  const imagePart = resParts.find((p: any) => p.inlineData);
+
+  if (!imagePart?.inlineData?.data) {
+    console.error('No image in Gemini response:', JSON.stringify(json).slice(0, 500));
+    throw new Error('No image returned from Gemini');
+  }
+
+  const mimeType = imagePart.inlineData.mimeType || 'image/jpeg';
+  return { url: `data:${mimeType};base64,${imagePart.inlineData.data}` };
 }
 
 export async function getInitialGreeting(roomType: RoomType, roomAnalysis: string): Promise<string> {

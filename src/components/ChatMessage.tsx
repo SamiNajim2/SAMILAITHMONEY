@@ -32,15 +32,11 @@ export default function ChatMessageComponent({ message, onImagePress }: ChatMess
       )}
 
       <View style={[styles.messageWrapper, isUser ? styles.userMessageWrapper : styles.aiMessageWrapper]}>
-        {message.imageUri && (
-          <Pressable onPress={() => onImagePress?.(message.imageUri!)}>
-            <Image
-              source={{ uri: message.imageUri }}
-              style={styles.messageImage}
-              resizeMode="cover"
-            />
+        {(message.imageUris ?? (message.imageUri ? [message.imageUri] : [])).map((uri) => (
+          <Pressable key={uri} onPress={() => onImagePress?.(uri)}>
+            <Image source={{ uri }} style={styles.messageImage} resizeMode="cover" />
           </Pressable>
-        )}
+        ))}
 
         {message.content ? (
           <View style={[styles.bubble, isUser ? styles.userBubble : styles.aiBubble]}>
@@ -48,6 +44,16 @@ export default function ChatMessageComponent({ message, onImagePress }: ChatMess
               {message.content}
             </Text>
           </View>
+        ) : null}
+
+        {message.generatedImageUrl ? (
+          <Pressable onPress={() => onImagePress?.(message.generatedImageUrl!)}>
+            <Image
+              source={{ uri: message.generatedImageUrl }}
+              style={styles.generatedImage}
+              resizeMode="cover"
+            />
+          </Pressable>
         ) : null}
 
         <Text style={[styles.timestamp, isUser ? styles.userTimestamp : styles.aiTimestamp]}>
@@ -138,6 +144,12 @@ const styles = StyleSheet.create({
     height: 160,
     borderRadius: borderRadius.md,
     marginBottom: 4,
+  },
+  generatedImage: {
+    width: 260,
+    height: 180,
+    borderRadius: borderRadius.lg,
+    marginTop: 4,
   },
   timestamp: {
     ...typography.caption,

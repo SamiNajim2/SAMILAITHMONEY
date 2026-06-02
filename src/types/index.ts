@@ -50,6 +50,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   imageUri?: string;
+  imageUris?: string[];
+  generatedImageUrl?: string;
   timestamp: Date;
 }
 

@@ -21,7 +21,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList, ROOM_TYPE_LABELS } from '../types';
 import { useProjectStore } from '../store/projectStore';
-import { sendChatMessage, generateDesignBrief, getInitialGreeting } from '../services/openai';
+import { sendChatMessage, generateDesignBrief, getInitialGreeting, generateDesignImage } from '../services/openai';
 import ChatMessageComponent from '../components/ChatMessage';
 import TypingIndicator from '../components/TypingIndicator';
 import { colors, gradients, spacing, typography, borderRadius } from '../theme';
@@ -46,9 +46,10 @@ export default function ChatbotScreen({ navigation, route }: Props) {
 
   const project = getProject(projectId);
   const [inputText, setInputText] = useState('');
-  const [pendingImageUri, setPendingImageUri] = useState<string | null>(null);
+  const [pendingImageUris, setPendingImageUris] = useState<string[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [hasGreeted, setHasGreeted] = useState(false);
   const flatListRef = useRef<FlatList>(null);
 
@@ -75,16 +76,21 @@ export default function ChatbotScreen({ navigation, route }: Props) {
 
   const handleSend = useCallback(async (overrideText?: string) => {
     const text = overrideText ?? inputText.trim();
-    if (!text && !pendingImageUri) return;
+    if (!text && pendingImageUris.length === 0) return;
     if (!project) return;
 
-    const imageUri = pendingImageUri;
+    const imageUris = [...pendingImageUris];
     setInputText('');
-    setPendingImageUri(null);
+    setPendingImageUris([]);
     setIsTyping(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-    addChatMessage(projectId, { role: 'user', content: text, imageUri: imageUri ?? undefined });
+    addChatMessage(projectId, {
+      role: 'user',
+      content: text,
+      imageUri: imageUris[0],
+      imageUris: imageUris.length > 0 ? imageUris : undefined,
+    });
 
     const existingChanges = project.chatHistory
       .filter((m) => m.role === 'user')
@@ -92,23 +98,46 @@ export default function ChatbotScreen({ navigation, route }: Props) {
       .join('\n');
 
     try {
-      const response = await sendChatMessage(
+      const { text: replyText, imagePrompt } = await sendChatMessage(
         project.chatHistory,
         text,
-        imageUri ?? undefined,
+        imageUris.length > 0 ? imageUris : undefined,
         project.roomAnalysis ?? '',
         project.roomType,
         existingChanges,
       );
-      addChatMessage(projectId, { role: 'assistant', content: response });
+      addChatMessage(projectId, { role: 'assistant', content: replyText });
+      setIsTyping(false);
+
+      if (imagePrompt) {
+        setIsGeneratingImage(true);
+        try {
+          // Use the last generated image so previous edits are preserved
+          const lastGenerated = [...project.chatHistory].reverse().find(m => m.generatedImageUrl);
+          const baseImage = lastGenerated?.generatedImageUrl ?? project.originalImageUri;
+          // Pass any reference images the user attached in this message
+          const result = await generateDesignImage(imagePrompt, baseImage, imageUris.length > 0 ? imageUris : undefined);
+          addChatMessage(projectId, {
+            role: 'assistant',
+            content: "Here's your updated design! ✨",
+            generatedImageUrl: result.url,
+          });
+        } catch {
+          addChatMessage(projectId, {
+            role: 'assistant',
+            content: "I couldn't generate the image right now. You can try again or use the Brief flow.",
+          });
+        }
+        setIsGeneratingImage(false);
+      }
     } catch (e: any) {
       addChatMessage(projectId, {
         role: 'assistant',
         content: "I'm sorry, I had trouble processing that. Could you try again?",
       });
+      setIsTyping(false);
     }
-    setIsTyping(false);
-  }, [inputText, pendingImageUri, project, projectId]);
+  }, [inputText, pendingImageUris, project, projectId]);
 
   const handlePickImage = useCallback(() => {
     Alert.alert('Add Image Reference', undefined, [
@@ -121,7 +150,7 @@ export default function ChatbotScreen({ navigation, route }: Props) {
             return;
           }
           const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
-          if (!r.canceled) setPendingImageUri(r.assets[0].uri);
+          if (!r.canceled) setPendingImageUris(prev => [...prev, r.assets[0].uri]);
         },
       },
       {
@@ -133,7 +162,7 @@ export default function ChatbotScreen({ navigation, route }: Props) {
             return;
           }
           const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-          if (!r.canceled) setPendingImageUri(r.assets[0].uri);
+          if (!r.canceled) setPendingImageUris(prev => [...prev, r.assets[0].uri]);
         },
       },
       { text: 'Cancel', style: 'cancel' },
@@ -235,7 +264,7 @@ export default function ChatbotScreen({ navigation, route }: Props) {
             </Animated.View>
           ) : null
         }
-        ListFooterComponent={isTyping ? <TypingIndicator /> : null}
+        ListFooterComponent={isTyping || isGeneratingImage ? <TypingIndicator /> : null}
         contentContainerStyle={styles.messageList}
         showsVerticalScrollIndicator={false}
         onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
@@ -243,13 +272,19 @@ export default function ChatbotScreen({ navigation, route }: Props) {
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <SafeAreaView edges={['bottom']} style={styles.inputArea}>
-          {pendingImageUri && (
+          {pendingImageUris.length > 0 && (
             <View style={styles.pendingImageRow}>
-              <Image source={{ uri: pendingImageUri }} style={styles.pendingThumb} />
-              <Pressable onPress={() => setPendingImageUri(null)} style={styles.removePendingBtn}>
-                <Text style={styles.removePendingText}>✕</Text>
-              </Pressable>
-              <Text style={styles.pendingLabel}>Image attached</Text>
+              {pendingImageUris.map((uri, index) => (
+                <View key={uri} style={styles.pendingThumbWrapper}>
+                  <Image source={{ uri }} style={styles.pendingThumb} />
+                  <Pressable
+                    onPress={() => setPendingImageUris(prev => prev.filter((_, i) => i !== index))}
+                    style={styles.removePendingBtn}
+                  >
+                    <Text style={styles.removePendingText}>✕</Text>
+                  </Pressable>
+                </View>
+              ))}
             </View>
           )}
 
@@ -272,11 +307,11 @@ export default function ChatbotScreen({ navigation, route }: Props) {
 
             <Pressable
               onPress={() => handleSend()}
-              disabled={(!inputText.trim() && !pendingImageUri) || isTyping}
-              style={[styles.sendBtn, (!inputText.trim() && !pendingImageUri) && styles.sendBtnDisabled]}
+              disabled={(!inputText.trim() && pendingImageUris.length === 0) || isTyping}
+              style={[styles.sendBtn, (!inputText.trim() && pendingImageUris.length === 0) && styles.sendBtnDisabled]}
             >
               <LinearGradient
-                colors={(!inputText.trim() && !pendingImageUri) ? [colors.border, colors.border] : gradients.primary as any}
+                colors={(!inputText.trim() && pendingImageUris.length === 0) ? [colors.border, colors.border] : gradients.primary as any}
                 style={styles.sendBtnGradient}
               >
                 <Text style={styles.sendIcon}>↑</Text>
@@ -369,15 +404,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
+    flexWrap: 'wrap',
   },
-  pendingThumb: { width: 40, height: 40, borderRadius: borderRadius.sm },
+  pendingThumbWrapper: { position: 'relative' },
+  pendingThumb: { width: 48, height: 48, borderRadius: borderRadius.sm },
   removePendingBtn: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: colors.error,
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 1,
   },
   removePendingText: { color: '#fff', fontSize: 10, fontWeight: '700' },
   pendingLabel: { ...typography.caption, color: colors.textSecondary },

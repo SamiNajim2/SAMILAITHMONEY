@@ -61,7 +61,7 @@ export default function DesignBriefScreen({ navigation, route }: Props) {
     updateProject(projectId, { status: 'generating' });
 
     try {
-      const result = await generateDesignImage(brief.generationPrompt);
+      const result = await generateDesignImage(brief.generationPrompt, project.originalImageUri);
       addGeneratedImage(projectId, {
         url: result.url,
         prompt: brief.generationPrompt,
@@ -70,7 +70,8 @@ export default function DesignBriefScreen({ navigation, route }: Props) {
       navigation.replace('ProjectDetail', { projectId });
     } catch (e: any) {
       updateProject(projectId, { status: 'briefing' });
-      Alert.alert('Generation Failed', 'Unable to generate image. Please try again.');
+      console.error('Image generation error:', e);
+      Alert.alert('Generation Failed', e?.message ?? 'Unable to generate image. Please try again.');
     }
 
     setIsGenerating(false);
