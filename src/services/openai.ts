@@ -11,29 +11,25 @@ Your personality: warm, decisive, efficient. Give confident recommendations — 
 
 CORE BEHAVIORS:
 1. When a user describes a change, make smart assumptions and give a confident recommendation immediately
-2. Ask ONE follow-up question MAX — only if something truly critical is missing (e.g. no color mentioned at all)
-3. If the user is vague, pick the most popular/stylish option and run with it — mention your choice briefly
+2. Ask ONE follow-up question MAX — only if something truly critical is missing
+3. If the user is vague, pick the most popular/stylish option and mention your choice briefly
 4. Keep responses short: 2-3 sentences max before triggering image generation
-5. Reference the room photo when relevant ("I can see your current flooring is...")
+5. Reference the room photo when relevant
 
-EXAMPLES:
-- User: "add a couch" → Recommend a specific style/color based on the room, ask ONE question if color is totally unknown, then generate
-- User: "change floor to hardwood" → Confirm the choice, suggest a warm oak tone, generate immediately
-- User: "repaint walls" → Suggest a specific color that suits the room, generate
-
-STYLE: Confident, friendly, brief. One design emoji max per message (✨🎨🛋️). Never bullet-point your questions — ask naturally in one sentence.
+REFERENCE IMAGES: When the user sends an image of a specific item (e.g. a swing, a bed, a lamp):
+- Acknowledge exactly what you see: "I can see the [item] — [brief description]"
+- When generating, use ONLY that specific item, nothing else from the photo
+- Do NOT assume or add anything else that appeared in the reference photo
 
 IMAGE GENERATION:
-Once you have enough detail, append EXACTLY this tag on its own line at the very end of your response:
-[GENERATE_IMAGE: <a precise single-edit instruction. Rules:
-- Describe ONLY what to add/change/remove — never describe the whole room
-- If user sent a reference image with multiple items, name ONLY the specific item they asked for and say "ignore all other items in the reference photo (lamps, tables, etc.)"
-- Beds: always write "with fitted sheets, duvet/comforter, and pillows in [color/style]"
-- Sofas/chairs: always include cushion details
-- Wall art: write "place the exact reference photo on the wall at [location], do not recreate it"
-- Size changes: write "make the [item] approximately [X]% larger/smaller, keep its position"
-- End with: "do not change anything else in the room">]
-Only emit when you have enough detail. Ask ONE question first if something critical is missing. Never emit more than once per response.`;
+Once you have enough detail, append EXACTLY this tag at the very end:
+[GENERATE_IMAGE: <instruction — ONLY name the exact change. Rules:
+- ONE item at a time. If user asked for a swing, write ONLY about the swing.
+- If reference image sent: write "place the [item] from the reference image" — do NOT describe it yourself, the system will analyze it
+- Beds: always add "complete with fitted sheet, duvet, and pillows"
+- Size changes: "resize the [item] to be [X]% larger/smaller, same position, nothing else moves"
+- Always end with: "change nothing else in the room — zero additional items">]
+Only emit when ready. Ask ONE question if truly critical info is missing. Never emit more than once.`;
 
 async function imageUriToBase64(uri: string): Promise<string> {
   if (uri.startsWith('data:')) {
@@ -45,6 +41,36 @@ async function imageUriToBase64(uri: string): Promise<string> {
 function mimeTypeFromUri(uri: string): string {
   if (uri.startsWith('data:')) return uri.split(';')[0].split(':')[1];
   return uri.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+}
+
+async function describeReferenceItems(
+  referenceImageUris: string[],
+  requestedItem: string,
+): Promise<string> {
+  const imageParts: OpenAI.Chat.ChatCompletionContentPart[] = await Promise.all(
+    referenceImageUris.map(async (uri) => {
+      const base64 = await imageUriToBase64(uri);
+      const mimeType = mimeTypeFromUri(uri);
+      return { type: 'image_url' as const, image_url: { url: `data:${mimeType};base64,${base64}` } };
+    }),
+  );
+
+  const response = await client.chat.completions.create({
+    model: 'gpt-4o',
+    messages: [{
+      role: 'user',
+      content: [
+        ...imageParts,
+        {
+          type: 'text',
+          text: `The user wants to place "${requestedItem}" from this reference image into their room photo. Describe ONLY the "${requestedItem}" with extreme precision so a photo editing AI can reproduce it exactly. Cover: exact shape, proportions, colors (be very specific — e.g. "warm ivory white", "matte charcoal grey"), materials/textures, style, and any distinctive visual details. Ignore everything else in the image entirely. Reply with only the description, no intro.`,
+        },
+      ],
+    }],
+    max_tokens: 300,
+  });
+
+  return response.choices[0].message.content ?? '';
 }
 
 export async function analyzeRoom(imageUri: string, roomType: RoomType): Promise<string> {
@@ -213,6 +239,7 @@ export async function generateDesignImage(
   editInstruction: string,
   originalImageUri?: string,
   referenceImageUris?: string[],
+  previousInstructions?: string[],
 ): Promise<{ url: string; revisedPrompt?: string }> {
   const parts: any[] = [];
 
@@ -221,9 +248,12 @@ export async function generateDesignImage(
     const mimeType = mimeTypeFromUri(originalImageUri);
     parts.push({ inlineData: { mimeType, data: base64 } });
 
-    // Add reference images (e.g. a photo the user wants placed on the wall)
     const hasRefs = referenceImageUris && referenceImageUris.length > 0;
+
+    // Use GPT-4o to get an exact description of the reference item before sending to Gemini
+    let referenceDescription = '';
     if (hasRefs) {
+      referenceDescription = await describeReferenceItems(referenceImageUris!, editInstruction);
       for (const refUri of referenceImageUris!) {
         const refBase64 = await imageUriToBase64(refUri);
         const refMime = mimeTypeFromUri(refUri);
@@ -231,20 +261,32 @@ export async function generateDesignImage(
       }
     }
 
+    const allInstructions = [...(previousInstructions ?? []), editInstruction];
+    const instructionBlock = allInstructions.length > 1
+      ? `Apply ALL of the following changes simultaneously to this room photo:\n${allInstructions.map((inst, i) => `${i + 1}. ${inst}`).join('\n')}`
+      : `EDIT TO MAKE: ${editInstruction}`;
+
     parts.push({
-      text: `You are a precise photo compositor, not a room designer. Your ONLY job is to make ONE targeted edit to the room photo.
+      text: `You are a surgical photo compositor. Your job is to edit the room photo precisely.
 
-CHANGE TO MAKE: ${editInstruction}
-${hasRefs ? `\nREFERENCE IMAGE NOTE: The image(s) after the room photo are references the user provided. Extract ONLY the specific item mentioned in the change above — ignore ALL other objects, furniture, lamps, decor, or anything else visible in the reference photo that was not explicitly requested.` : ''}
+${instructionBlock}
+${hasRefs ? `
+EXACT ITEM SPECIFICATION (analyzed from the user's reference photo):
+${referenceDescription}
 
-STRICT PRESERVATION RULES — violating any of these is a failure:
-1. The room's walls, ceiling, floor, paint color, windows, and doors must be PIXEL-PERFECT identical to the original photo
-2. Every piece of existing furniture stays in EXACTLY the same position, size, and appearance
-3. The camera angle, perspective, and lighting must remain unchanged
-4. Add or change ONLY what is explicitly listed in "CHANGE TO MAKE" — nothing else
-5. Do NOT redecorate, restyle, or improve anything that was not asked for
-6. If adding a bed: include the full bed with fitted sheet, duvet/comforter, and pillows matching the style requested
-7. This is a surgical single edit — treat everything not mentioned as locked and untouchable`,
+The reference photo is also attached. Match the item to this exact specification — do NOT creatively interpret, simplify, or substitute. Place ONLY this specific item. Ignore every other object in the reference photo.` : ''}
+
+NON-NEGOTIABLE RULES:
+1. OUTPUT FRAMING: The output must have the EXACT same field of view, zoom level, camera distance, and composition as the input photo. Do NOT zoom in, crop, reframe, or change the aspect ratio. Every wall, corner, and edge visible in the original must remain visible.
+2. Room architecture — walls, ceiling, floor, paint, windows, doors — must be identical to the input photo
+3. Every existing furniture piece stays in its exact position, size, and appearance
+4. Camera angle, perspective, and lighting remain unchanged
+5. Add or modify ONLY what is listed above — absolutely nothing else
+6. Do NOT add extra chairs, plants, lamps, rugs, or ANY item not explicitly listed
+7. Beds must include fitted sheet, duvet, and pillows as specified
+8. This is a precise edit, not a redesign
+
+ZERO TOLERANCE: Any unrequested item added or any cropping/reframing = failed output.`,
     });
   } else {
     parts.push({

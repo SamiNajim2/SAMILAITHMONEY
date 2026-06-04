@@ -61,7 +61,15 @@ export default function DesignBriefScreen({ navigation, route }: Props) {
     updateProject(projectId, { status: 'generating' });
 
     try {
-      const result = await generateDesignImage(brief.generationPrompt, project.originalImageUri);
+      const referenceImageUris = project.chatHistory
+        .filter(m => m.role === 'user')
+        .flatMap(m => m.imageUris ?? (m.imageUri ? [m.imageUri] : []));
+
+      const result = await generateDesignImage(
+        brief.generationPrompt,
+        project.originalImageUri,
+        referenceImageUris.length > 0 ? referenceImageUris : undefined,
+      );
       addGeneratedImage(projectId, {
         url: result.url,
         prompt: brief.generationPrompt,

@@ -52,6 +52,7 @@ export interface ChatMessage {
   imageUri?: string;
   imageUris?: string[];
   generatedImageUrl?: string;
+  appliedEditInstruction?: string;
   timestamp: Date;
 }
 

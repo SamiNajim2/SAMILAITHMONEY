@@ -11,6 +11,7 @@ import {
   Alert,
   Image,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import Animated, { FadeInDown, FadeIn } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -51,6 +52,7 @@ export default function ChatbotScreen({ navigation, route }: Props) {
   const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [hasGreeted, setHasGreeted] = useState(false);
+  const [expandedImageUri, setExpandedImageUri] = useState<string | null>(null);
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {
@@ -112,15 +114,29 @@ export default function ChatbotScreen({ navigation, route }: Props) {
       if (imagePrompt) {
         setIsGeneratingImage(true);
         try {
-          // Use the last generated image so previous edits are preserved
-          const lastGenerated = [...project.chatHistory].reverse().find(m => m.generatedImageUrl);
-          const baseImage = lastGenerated?.generatedImageUrl ?? project.originalImageUri;
-          // Pass any reference images the user attached in this message
-          const result = await generateDesignImage(imagePrompt, baseImage, imageUris.length > 0 ? imageUris : undefined);
+          // Collect all previously applied instructions to regenerate from the original photo
+          const previousInstructions = project.chatHistory
+            .filter(m => m.appliedEditInstruction)
+            .map(m => m.appliedEditInstruction!);
+          // Collect ALL reference images from entire chat history (user uploads only)
+          const historyRefs = project.chatHistory
+            .filter(m => m.role === 'user')
+            .flatMap(m => m.imageUris ?? (m.imageUri ? [m.imageUri] : []))
+            .filter(uri => !uri.startsWith('data:'));
+          const currentRefs = imageUris.filter(uri => !uri.startsWith('data:'));
+          const allRefs = [...new Set([...historyRefs, ...currentRefs])];
+          // Always use original photo as base — apply all changes at once for consistent quality
+          const result = await generateDesignImage(
+            imagePrompt,
+            project.originalImageUri,
+            allRefs.length > 0 ? allRefs : undefined,
+            previousInstructions.length > 0 ? previousInstructions : undefined,
+          );
           addChatMessage(projectId, {
             role: 'assistant',
             content: "Here's your updated design! ✨",
             generatedImageUrl: result.url,
+            appliedEditInstruction: imagePrompt,
           });
         } catch {
           addChatMessage(projectId, {
@@ -245,7 +261,12 @@ export default function ChatbotScreen({ navigation, route }: Props) {
         ref={flatListRef}
         data={messages}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <ChatMessageComponent message={item} />}
+        renderItem={({ item }) => (
+          <ChatMessageComponent
+            message={item}
+            onImagePress={(uri) => setExpandedImageUri(uri)}
+          />
+        )}
         ListHeaderComponent={
           messages.length === 0 ? (
             <Animated.View entering={FadeInDown.delay(200)} style={styles.quickPromptsContainer}>
@@ -333,6 +354,31 @@ export default function ChatbotScreen({ navigation, route }: Props) {
           )}
         </SafeAreaView>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={!!expandedImageUri}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setExpandedImageUri(null)}
+      >
+        <Pressable
+          style={styles.imageModalBackdrop}
+          onPress={() => setExpandedImageUri(null)}
+        >
+          <Image
+            source={{ uri: expandedImageUri ?? '' }}
+            style={styles.imageModalFull}
+            resizeMode="contain"
+          />
+          <Pressable
+            style={styles.imageModalClose}
+            onPress={() => setExpandedImageUri(null)}
+          >
+            <Text style={styles.imageModalCloseText}>✕</Text>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -466,4 +512,34 @@ const styles = StyleSheet.create({
   bannerEmoji: { fontSize: 18 },
   bannerText: { ...typography.bodySmall, color: colors.text, flex: 1 },
   bannerArrow: { color: colors.primary, fontWeight: '700', fontSize: 16 },
+  imageModalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.97)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  imageModalFull: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  imageModalClose: {
+    position: 'absolute',
+    top: 54,
+    right: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+  },
+  imageModalCloseText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
 });
