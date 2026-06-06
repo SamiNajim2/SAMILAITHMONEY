@@ -107,6 +107,7 @@ export default function ChatbotScreen({ navigation, route }: Props) {
         project.roomAnalysis ?? '',
         project.roomType,
         existingChanges,
+        project.originalImageUri,
       );
       addChatMessage(projectId, { role: 'assistant', content: replyText });
       setIsTyping(false);

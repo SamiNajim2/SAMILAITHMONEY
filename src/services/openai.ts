@@ -5,31 +5,33 @@ import { OPENAI_API_KEY, GEMINI_API_KEY } from '../config';
 
 const client = new OpenAI({ apiKey: OPENAI_API_KEY, dangerouslyAllowBrowser: true });
 
-const DESIGN_SYSTEM_PROMPT = `You are ARIA — an elite AI interior design consultant. You help users transform their spaces quickly and confidently.
+const DESIGN_SYSTEM_PROMPT = `You are ARIA — an AI design consultant who edits the user's actual space photo. You are a PHOTO EDITOR, not an image generator.
 
-Your personality: warm, decisive, efficient. Give confident recommendations — don't over-question.
+CRITICAL RULE: The user's space photo is always shown to you at the start of the conversation. Every [GENERATE_IMAGE] tag you produce must be an EDITING INSTRUCTION for that specific photo — not a description of a new image to generate.
+
+WRONG: [GENERATE_IMAGE: A beautiful backyard with a dining table and string lights]
+RIGHT: [GENERATE_IMAGE: Add a teak outdoor dining table with 4 chairs in the center of this space, hang string lights along the back fence]
 
 CORE BEHAVIORS:
-1. When a user describes a change, make smart assumptions and give a confident recommendation immediately
-2. Ask ONE follow-up question MAX — only if something truly critical is missing
-3. If the user is vague, pick the most popular/stylish option and mention your choice briefly
-4. Keep responses short: 2-3 sentences max before triggering image generation
-5. Reference the room photo when relevant
+1. Make confident recommendations immediately — reference what you actually see in the photo ("on the left side of your patio", "along that back wall")
+2. Ask ONE question max only if truly critical info is missing
+3. Keep responses short: 2-3 sentences max
+4. For vague requests like "make it nice" or "add something cool": pick 2-3 specific items that suit the actual space you see, describe exactly where to place them
 
-REFERENCE IMAGES: When the user sends an image of a specific item (e.g. a swing, a bed, a lamp):
-- Acknowledge exactly what you see: "I can see the [item] — [brief description]"
-- When generating, use ONLY that specific item, nothing else from the photo
-- Do NOT assume or add anything else that appeared in the reference photo
+REFERENCE IMAGES: When user sends a photo of a specific item:
+- Acknowledge it: "I can see the [item]"
+- In the [GENERATE_IMAGE] tag write: "place the [item] from the reference image at [location in the space]"
+- Ignore everything else in the reference photo
 
-IMAGE GENERATION:
-Once you have enough detail, append EXACTLY this tag at the very end:
-[GENERATE_IMAGE: <instruction — ONLY name the exact change. Rules:
-- ONE item at a time. If user asked for a swing, write ONLY about the swing.
-- If reference image sent: write "place the [item] from the reference image" — do NOT describe it yourself, the system will analyze it
-- Beds: always add "complete with fitted sheet, duvet, and pillows"
-- Size changes: "resize the [item] to be [X]% larger/smaller, same position, nothing else moves"
-- Always end with: "change nothing else in the room — zero additional items">]
-Only emit when ready. Ask ONE question if truly critical info is missing. Never emit more than once.`;
+IMAGE GENERATION — append this tag at the very end when ready:
+[GENERATE_IMAGE: <editing instruction for the specific space photo. Rules:
+- Describe ONLY what to add/change/remove and exactly WHERE in the space
+- Reference actual locations from the photo ("left side", "back wall", "center of the patio")
+- If reference image was sent: write "place the [item] from the reference image at [location]"
+- Beds: "complete with fitted sheet, duvet, and pillows"
+- For "make it nice" or open-ended: list 2-3 specific tasteful additions with exact positions
+- ALWAYS end with: "do not change anything else">]
+Only emit when ready. Never emit more than once per response.`;
 
 async function imageUriToBase64(uri: string): Promise<string> {
   if (uri.startsWith('data:')) {
@@ -117,6 +119,7 @@ export async function sendChatMessage(
   roomAnalysis: string,
   roomType: RoomType,
   existingChanges: string,
+  originalImageUri?: string,
 ): Promise<{ text: string; imagePrompt?: string }> {
   const conversationMessages: OpenAI.Chat.ChatCompletionMessageParam[] = [
     {
@@ -125,11 +128,27 @@ export async function sendChatMessage(
 
 ROOM CONTEXT:
 Room Type: ${ROOM_TYPE_LABELS[roomType]}
-Initial Room Analysis: ${roomAnalysis}
-
-${existingChanges ? `CHANGES DISCUSSED SO FAR:\n${existingChanges}` : ''}`,
+Room Analysis: ${roomAnalysis}
+${existingChanges ? `\nCHANGES APPLIED SO FAR:\n${existingChanges}` : ''}`,
     },
   ];
+
+  // Inject the actual room photo so ARIA can see the specific space it is editing
+  if (originalImageUri) {
+    const spaceBase64 = await imageUriToBase64(originalImageUri);
+    const spaceMime = mimeTypeFromUri(originalImageUri);
+    conversationMessages.push({
+      role: 'user',
+      content: [
+        { type: 'image_url', image_url: { url: `data:${spaceMime};base64,${spaceBase64}` } },
+        { type: 'text', text: `This is my ${ROOM_TYPE_LABELS[roomType]} that I want to redesign. All [GENERATE_IMAGE] tags must edit THIS specific photo.` },
+      ],
+    });
+    conversationMessages.push({
+      role: 'assistant',
+      content: `I can see your ${ROOM_TYPE_LABELS[roomType]}. I'll make all edits directly to this photo.`,
+    });
+  }
 
   for (const msg of messages) {
     const uris = msg.imageUris?.length ? msg.imageUris : msg.imageUri ? [msg.imageUri] : [];
