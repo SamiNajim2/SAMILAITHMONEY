@@ -112,7 +112,7 @@ export default function AuthScreen() {
           <SafeAreaView edges={['top']}>
             <Animated.View entering={FadeIn.delay(100)} style={styles.heroSection}>
               <Image
-                source={require('../../assets/icon.png')}
+                source={require('../../assets/logo.png')}
                 style={styles.logoImage}
                 resizeMode="contain"
               />
@@ -244,13 +244,16 @@ const styles = StyleSheet.create({
   },
   heroSection: {
     alignItems: 'center',
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.md,
-    gap: spacing.xs,
+    height: 220,
+    justifyContent: 'flex-end',
+    paddingBottom: spacing.sm,
+    overflow: 'visible',
   },
   logoImage: {
-    width: 200,
-    height: 200,
+    position: 'absolute',
+    top: -40,
+    width: 300,
+    height: 300,
   },
   appSubtitle: {
     ...typography.body,
