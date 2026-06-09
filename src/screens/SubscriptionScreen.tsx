@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
-import { useProjectStore } from '../store/projectStore';
+import { useAuthStore } from '../store/authStore';
 import AnimatedButton from '../components/AnimatedButton';
 import { colors, gradients, spacing, typography, borderRadius, shadows } from '../theme';
 
@@ -40,30 +40,19 @@ const PRO_FEATURES = [
 ];
 
 export default function SubscriptionScreen({ navigation }: Props) {
-  const { user, upgradeUser } = useProjectStore();
+  const { profile } = useAuthStore();
 
   const handleUpgrade = () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     Alert.alert(
-      'Stripe Integration',
-      'Stripe payment will be integrated here. For now, upgrading for free!',
-      [
-        {
-          text: 'Upgrade (Demo)',
-          onPress: () => {
-            upgradeUser();
-            Alert.alert('You\'re Pro! 🎉', 'You now have 250 generations available.', [
-              { text: 'Let\'s Design!', onPress: () => navigation.goBack() },
-            ]);
-          },
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ],
+      'Coming Soon',
+      'Apple In-App Purchase coming soon! Contact contactsnl.ai@gmail.com to upgrade manually.',
+      [{ text: 'OK' }],
     );
   };
 
-  const isPro = user.plan === 'pro';
-  const remaining = user.generationsLimit - user.generationsUsed;
+  const isPro = profile?.subscription_status === 'active';
+  const remaining = profile?.credits ?? 0;
 
   return (
     <View style={styles.container}>
@@ -86,7 +75,7 @@ export default function SubscriptionScreen({ navigation }: Props) {
               Choose the plan that fits your design journey
             </Text>
             <View style={styles.usageRow}>
-              <Text style={styles.usageText}>{remaining} generations remaining</Text>
+              <Text style={styles.usageText}>{remaining} credits remaining</Text>
             </View>
           </LinearGradient>
         </Animated.View>
@@ -127,7 +116,7 @@ export default function SubscriptionScreen({ navigation }: Props) {
             <View style={styles.planHeader}>
               <Text style={[styles.planName, styles.proName]}>Pro</Text>
               <View style={styles.priceRow}>
-                <Text style={[styles.price, styles.proPrice]}>$19</Text>
+                <Text style={[styles.price, styles.proPrice]}>$29</Text>
                 <Text style={styles.pricePeriod}>/month</Text>
               </View>
             </View>

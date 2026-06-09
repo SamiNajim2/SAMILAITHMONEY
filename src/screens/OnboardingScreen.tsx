@@ -39,7 +39,7 @@ const SLIDES = [
     id: '2',
     emoji: '🤖',
     title: 'Chat With Your\nAI Designer',
-    subtitle: 'Describe changes in plain language. ARIA asks the right questions to nail every detail.',
+    subtitle: 'Describe changes in plain language. Decora asks the right questions to nail every detail.',
     gradient: ['#141428', '#0A0A0F'],
     accentColor: '#7C6FCD',
   },
@@ -149,9 +149,9 @@ export default function OnboardingScreen({ navigation }: Props) {
 
       <Animated.View entering={FadeIn} style={styles.logoRow}>
         <LinearGradient colors={gradients.primary as any} style={styles.logoGradient}>
-          <Text style={styles.logoText}>A</Text>
+          <Text style={styles.logoText}>D</Text>
         </LinearGradient>
-        <Text style={styles.appName}>ARIA Design</Text>
+        <Text style={styles.appName}>Decora</Text>
       </Animated.View>
     </View>
   );

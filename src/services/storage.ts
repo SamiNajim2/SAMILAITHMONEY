@@ -1,18 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Project, UserProfile } from '../types';
+import { Project } from '../types';
 
 const KEYS = {
-  PROJECTS: 'designai_projects',
-  USER: 'designai_user',
-  ONBOARDED: 'designai_onboarded',
+  PROJECTS: (userId: string) => `decora_projects_${userId}`,
+  ONBOARDED: 'decora_onboarded',
 };
 
-export async function saveProjects(projects: Project[]): Promise<void> {
-  await AsyncStorage.setItem(KEYS.PROJECTS, JSON.stringify(projects));
+export async function saveProjects(projects: Project[], userId: string): Promise<void> {
+  await AsyncStorage.setItem(KEYS.PROJECTS(userId), JSON.stringify(projects));
 }
 
-export async function loadProjects(): Promise<Project[]> {
-  const raw = await AsyncStorage.getItem(KEYS.PROJECTS);
+export async function loadProjects(userId: string): Promise<Project[]> {
+  const raw = await AsyncStorage.getItem(KEYS.PROJECTS(userId));
   if (!raw) return [];
   const parsed = JSON.parse(raw) as Project[];
   return parsed.map((p) => ({
@@ -22,16 +21,6 @@ export async function loadProjects(): Promise<Project[]> {
     chatHistory: p.chatHistory.map((m) => ({ ...m, timestamp: new Date(m.timestamp) })),
     generatedImages: p.generatedImages.map((img) => ({ ...img, timestamp: new Date(img.timestamp) })),
   }));
-}
-
-export async function saveUser(user: UserProfile): Promise<void> {
-  await AsyncStorage.setItem(KEYS.USER, JSON.stringify(user));
-}
-
-export async function loadUser(): Promise<UserProfile | null> {
-  const raw = await AsyncStorage.getItem(KEYS.USER);
-  if (!raw) return null;
-  return JSON.parse(raw) as UserProfile;
 }
 
 export async function hasOnboarded(): Promise<boolean> {

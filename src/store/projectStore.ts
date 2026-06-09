@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { Project, UserProfile, ChatMessage, DesignBrief, GeneratedImage, RoomType } from '../types';
-import { saveProjects, loadProjects, saveUser, loadUser } from '../services/storage';
+import { Project, ChatMessage, DesignBrief, GeneratedImage, RoomType } from '../types';
+import { saveProjects, loadProjects } from '../services/storage';
 
 function generateId(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -8,44 +8,40 @@ function generateId(): string {
 
 interface ProjectStore {
   projects: Project[];
-  user: UserProfile;
   isLoading: boolean;
   isInitialized: boolean;
+  currentUserId: string | null;
 
   init: () => Promise<void>;
+  initForUser: (userId: string) => Promise<void>;
+  clearProjects: () => void;
   createProject: (roomType: RoomType, name?: string) => Project;
   updateProject: (id: string, updates: Partial<Project>) => void;
   deleteProject: (id: string) => void;
   addChatMessage: (projectId: string, message: Omit<ChatMessage, 'id' | 'timestamp'>) => ChatMessage;
   setDesignBrief: (projectId: string, brief: DesignBrief) => void;
   addGeneratedImage: (projectId: string, image: Omit<GeneratedImage, 'id' | 'timestamp'>) => void;
-  decrementGenerations: () => boolean;
-  upgradeUser: () => void;
   getProject: (id: string) => Project | undefined;
 }
 
-const DEFAULT_USER: UserProfile = {
-  id: generateId(),
-  plan: 'free',
-  generationsUsed: 0,
-  generationsLimit: 25,
-};
-
 export const useProjectStore = create<ProjectStore>((set, get) => ({
   projects: [],
-  user: DEFAULT_USER,
   isLoading: false,
   isInitialized: false,
+  currentUserId: null,
 
   init: async () => {
-    set({ isLoading: true });
-    const [projects, user] = await Promise.all([loadProjects(), loadUser()]);
-    set({
-      projects,
-      user: user ?? DEFAULT_USER,
-      isLoading: false,
-      isInitialized: true,
-    });
+    set({ isInitialized: true });
+  },
+
+  initForUser: async (userId: string) => {
+    set({ isLoading: true, currentUserId: userId });
+    const projects = await loadProjects(userId);
+    set({ projects, isLoading: false, isInitialized: true });
+  },
+
+  clearProjects: () => {
+    set({ projects: [], currentUserId: null });
   },
 
   createProject: (roomType, name) => {
@@ -62,7 +58,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     };
     set((state) => {
       const projects = [project, ...state.projects];
-      saveProjects(projects);
+      saveProjects(projects, state.currentUserId ?? 'guest');
       return { projects };
     });
     return project;
@@ -73,7 +69,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       const projects = state.projects.map((p) =>
         p.id === id ? { ...p, ...updates, updatedAt: new Date() } : p,
       );
-      saveProjects(projects);
+      saveProjects(projects, state.currentUserId ?? 'guest');
       return { projects };
     });
   },
@@ -81,7 +77,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   deleteProject: (id) => {
     set((state) => {
       const projects = state.projects.filter((p) => p.id !== id);
-      saveProjects(projects);
+      saveProjects(projects, state.currentUserId ?? 'guest');
       return { projects };
     });
   },
@@ -98,7 +94,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
           ? { ...p, chatHistory: [...p.chatHistory, newMessage], updatedAt: new Date() }
           : p,
       );
-      saveProjects(projects);
+      saveProjects(projects, state.currentUserId ?? 'guest');
       return { projects };
     });
     return newMessage;
@@ -109,7 +105,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       const projects = state.projects.map((p) =>
         p.id === projectId ? { ...p, designBrief: brief, status: 'briefing' as const, updatedAt: new Date() } : p,
       );
-      saveProjects(projects);
+      saveProjects(projects, state.currentUserId ?? 'guest');
       return { projects };
     });
   },
@@ -131,25 +127,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
             }
           : p,
       );
-      saveProjects(projects);
+      saveProjects(projects, state.currentUserId ?? 'guest');
       return { projects };
     });
-  },
-
-  decrementGenerations: () => {
-    const { user } = get();
-    const remaining = user.generationsLimit - user.generationsUsed;
-    if (remaining <= 0) return false;
-    const updated = { ...user, generationsUsed: user.generationsUsed + 1 };
-    saveUser(updated);
-    set({ user: updated });
-    return true;
-  },
-
-  upgradeUser: () => {
-    const updated = { ...get().user, plan: 'pro' as const, generationsLimit: 250 };
-    saveUser(updated);
-    set({ user: updated });
   },
 
   getProject: (id) => get().projects.find((p) => p.id === id),

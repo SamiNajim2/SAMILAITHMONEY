@@ -1,20 +1,21 @@
 {
   "expo": {
-    "name": "DesignAI",
-    "slug": "designai",
+    "name": "Decora",
+    "slug": "decora",
     "version": "1.0.0",
+    "scheme": "decora",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "splash": {
-      "image": "./assets/splash.png",
+      "image": "./assets/icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#0A0A0F"
     },
     "assetBundlePatterns": ["**/*"],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.designai.app",
+      "bundleIdentifier": "com.decora.app",
       "infoPlist": {
         "NSCameraUsageDescription": "Allow DesignAI to take photos of your space",
         "NSPhotoLibraryUsageDescription": "Allow DesignAI to access your photos",
@@ -26,7 +27,7 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0A0A0F"
       },
-      "package": "com.designai.app",
+      "package": "com.decora.app",
       "permissions": [
         "CAMERA",
         "READ_EXTERNAL_STORAGE",

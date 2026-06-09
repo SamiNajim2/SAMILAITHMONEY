@@ -110,6 +110,7 @@ export interface UserProfile {
 }
 
 export type RootStackParamList = {
+  Auth: undefined;
   Onboarding: undefined;
   Main: undefined;
   NewProject: undefined;
@@ -117,6 +118,7 @@ export type RootStackParamList = {
   DesignBrief: { projectId: string };
   ProjectDetail: { projectId: string };
   Subscription: undefined;
+  Account: undefined;
 };
 
 export type MainTabParamList = {

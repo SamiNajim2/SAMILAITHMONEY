@@ -22,6 +22,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList, ROOM_TYPE_LABELS } from '../types';
 import { useProjectStore } from '../store/projectStore';
+import { useAuthStore } from '../store/authStore';
 import { sendChatMessage, generateDesignBrief, getInitialGreeting, generateDesignImage } from '../services/openai';
 import ChatMessageComponent from '../components/ChatMessage';
 import TypingIndicator from '../components/TypingIndicator';
@@ -44,6 +45,7 @@ const QUICK_PROMPTS = [
 export default function ChatbotScreen({ navigation, route }: Props) {
   const { projectId } = route.params;
   const { getProject, addChatMessage, setDesignBrief } = useProjectStore();
+  const { deductCredit } = useAuthStore();
 
   const project = getProject(projectId);
   const [inputText, setInputText] = useState('');
@@ -70,7 +72,7 @@ export default function ChatbotScreen({ navigation, route }: Props) {
     } catch {
       addChatMessage(projectId, {
         role: 'assistant',
-        content: `Welcome! I'm ARIA, your AI design consultant. I've reviewed your ${ROOM_TYPE_LABELS[project.roomType]} and I'm excited to help you transform it. What would you like to change or improve? ✨`,
+        content: `Welcome! I'm Decora, your AI design consultant. I've reviewed your ${ROOM_TYPE_LABELS[project.roomType]} and I'm excited to help you transform it. What would you like to change or improve? ✨`,
       });
     }
     setIsTyping(false);
@@ -113,6 +115,19 @@ export default function ChatbotScreen({ navigation, route }: Props) {
       setIsTyping(false);
 
       if (imagePrompt) {
+        const hasCredit = await deductCredit();
+        if (!hasCredit) {
+          Alert.alert(
+            'No credits remaining',
+            'Upgrade to Pro for 50 credits/month.',
+            [
+              { text: 'Upgrade', onPress: () => navigation.navigate('Subscription') },
+              { text: 'Cancel', style: 'cancel' },
+            ],
+          );
+          setIsTyping(false);
+          return;
+        }
         setIsGeneratingImage(true);
         try {
           // Collect all previously applied instructions to regenerate from the original photo
@@ -188,7 +203,7 @@ export default function ChatbotScreen({ navigation, route }: Props) {
 
   const handleGenerateBrief = useCallback(async () => {
     if (!project || project.chatHistory.length < 2) {
-      Alert.alert('Keep Chatting', 'Tell ARIA what you want to change first!');
+      Alert.alert('Keep Chatting', 'Tell Decora what you want to change first!');
       return;
     }
     setIsGeneratingBrief(true);
@@ -221,11 +236,9 @@ export default function ChatbotScreen({ navigation, route }: Props) {
             <Text style={styles.backIcon}>←</Text>
           </Pressable>
           <View style={styles.headerCenter}>
-            <LinearGradient colors={gradients.primary as any} style={styles.ariaAvatar}>
-              <Text style={styles.ariaAvatarText}>A</Text>
-            </LinearGradient>
+            <Image source={require('../../assets/icon.png')} style={styles.ariaAvatar} resizeMode="contain" />
             <View>
-              <Text style={styles.headerTitle}>ARIA</Text>
+              <Text style={styles.headerTitle}>Decora</Text>
               <Text style={styles.headerSubtitle}>{ROOM_TYPE_LABELS[project.roomType]} Designer</Text>
             </View>
           </View>

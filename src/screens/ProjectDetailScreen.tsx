@@ -19,6 +19,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList, ROOM_TYPE_LABELS, ROOM_TYPE_ICONS } from '../types';
 import { useProjectStore } from '../store/projectStore';
+import { useAuthStore } from '../store/authStore';
 import { generateDesignImage } from '../services/openai';
 import AnimatedButton from '../components/AnimatedButton';
 import { colors, gradients, spacing, typography, borderRadius, shadows } from '../theme';
@@ -32,7 +33,8 @@ const { width } = Dimensions.get('window');
 
 export default function ProjectDetailScreen({ navigation, route }: Props) {
   const { projectId } = route.params;
-  const { getProject, decrementGenerations, addGeneratedImage, updateProject } = useProjectStore();
+  const { getProject, addGeneratedImage, updateProject } = useProjectStore();
+  const { deductCredit } = useAuthStore();
   const project = getProject(projectId);
 
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
@@ -50,9 +52,9 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
   const handleRegenerate = useCallback(async () => {
     if (!project?.designBrief) return;
 
-    const canGenerate = decrementGenerations();
-    if (!canGenerate) {
-      Alert.alert('No Generations Left', 'Upgrade to Pro for more generations.', [
+    const hasCredit = await deductCredit();
+    if (!hasCredit) {
+      Alert.alert('No credits remaining', 'Upgrade to Pro for 50 credits/month.', [
         { text: 'Upgrade', onPress: () => navigation.navigate('Subscription') },
         { text: 'Cancel', style: 'cancel' },
       ]);
@@ -172,7 +174,7 @@ export default function ProjectDetailScreen({ navigation, route }: Props) {
 
         <Animated.View entering={FadeInDown.delay(200)} style={styles.section}>
           <Text style={styles.sectionTitle}>Continue Designing</Text>
-          <Text style={styles.sectionSubtitle}>Not satisfied? Keep chatting with ARIA to refine your design.</Text>
+          <Text style={styles.sectionSubtitle}>Not satisfied? Keep chatting with Decora to refine your design.</Text>
 
           <View style={styles.actionRow}>
             <AnimatedButton

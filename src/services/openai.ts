@@ -5,7 +5,7 @@ import { OPENAI_API_KEY, GEMINI_API_KEY } from '../config';
 
 const client = new OpenAI({ apiKey: OPENAI_API_KEY, dangerouslyAllowBrowser: true });
 
-const DESIGN_SYSTEM_PROMPT = `You are ARIA — an AI design consultant who edits the user's actual space photo. You are a PHOTO EDITOR, not an image generator.
+const DESIGN_SYSTEM_PROMPT = `You are Decora — an AI design consultant who edits the user's actual space photo. You are a PHOTO EDITOR, not an image generator.
 
 CRITICAL RULE: The user's space photo is always shown to you at the start of the conversation. Every [GENERATE_IMAGE] tag you produce must be an EDITING INSTRUCTION for that specific photo — not a description of a new image to generate.
 
@@ -133,7 +133,7 @@ ${existingChanges ? `\nCHANGES APPLIED SO FAR:\n${existingChanges}` : ''}`,
     },
   ];
 
-  // Inject the actual room photo so ARIA can see the specific space it is editing
+  // Inject the actual room photo so Decora can see the specific space it is editing
   if (originalImageUri) {
     const spaceBase64 = await imageUriToBase64(originalImageUri);
     const spaceMime = mimeTypeFromUri(originalImageUri);

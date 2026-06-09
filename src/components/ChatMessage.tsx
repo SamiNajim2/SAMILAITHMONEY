@@ -1,9 +1,8 @@
 import React from 'react';
 import { View, Text, Image, StyleSheet, Pressable } from 'react-native';
 import Animated, { FadeInUp } from 'react-native-reanimated';
-import { LinearGradient } from 'expo-linear-gradient';
 import { ChatMessage as ChatMessageType } from '../types';
-import { colors, borderRadius, spacing, typography, gradients } from '../theme';
+import { colors, borderRadius, spacing, typography } from '../theme';
 
 interface ChatMessageProps {
   message: ChatMessageType;
@@ -23,12 +22,11 @@ export default function ChatMessageComponent({ message, onImagePress }: ChatMess
       style={[styles.container, isUser ? styles.userContainer : styles.aiContainer]}
     >
       {!isUser && (
-        <LinearGradient
-          colors={gradients.primary as any}
+        <Image
+          source={require('../../assets/icon.png')}
           style={styles.avatar}
-        >
-          <Text style={styles.avatarText}>A</Text>
-        </LinearGradient>
+          resizeMode="contain"
+        />
       )}
 
       <View style={[styles.messageWrapper, isUser ? styles.userMessageWrapper : styles.aiMessageWrapper]}>

@@ -16,6 +16,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList, DesignChange } from '../types';
 import { useProjectStore } from '../store/projectStore';
+import { useAuthStore } from '../store/authStore';
 import { generateDesignImage } from '../services/openai';
 import AnimatedButton from '../components/AnimatedButton';
 import { colors, gradients, spacing, typography, borderRadius, shadows } from '../theme';
@@ -34,7 +35,8 @@ const CATEGORY_CONFIG: Record<DesignChange['category'], { label: string; color: 
 
 export default function DesignBriefScreen({ navigation, route }: Props) {
   const { projectId } = route.params;
-  const { getProject, addGeneratedImage, decrementGenerations, updateProject } = useProjectStore();
+  const { getProject, addGeneratedImage, updateProject } = useProjectStore();
+  const { deductCredit } = useAuthStore();
   const project = getProject(projectId);
   const brief = project?.designBrief;
 
@@ -43,13 +45,13 @@ export default function DesignBriefScreen({ navigation, route }: Props) {
   const handleApproveAndGenerate = useCallback(async () => {
     if (!brief || !project) return;
 
-    const canGenerate = decrementGenerations();
-    if (!canGenerate) {
+    const hasCredit = await deductCredit();
+    if (!hasCredit) {
       Alert.alert(
-        'Generation Limit Reached',
-        'You\'ve used all your image generations. Upgrade to Pro for 250 generations.',
+        'No credits remaining',
+        'Upgrade to Pro for 50 credits/month.',
         [
-          { text: 'Upgrade to Pro', onPress: () => navigation.navigate('Subscription') },
+          { text: 'Upgrade', onPress: () => navigation.navigate('Subscription') },
           { text: 'Cancel', style: 'cancel' },
         ],
       );
@@ -135,7 +137,7 @@ export default function DesignBriefScreen({ navigation, route }: Props) {
 
         <Animated.View entering={FadeInDown.delay(200)} style={styles.section}>
           <Text style={styles.sectionTitle}>Design Changes</Text>
-          <Text style={styles.sectionSubtitle}>Review everything ARIA will do to your space</Text>
+          <Text style={styles.sectionSubtitle}>Review everything Decora will do to your space</Text>
 
           <View style={styles.changesList}>
             {brief.changes?.map((change, i) => {
@@ -167,7 +169,7 @@ export default function DesignBriefScreen({ navigation, route }: Props) {
             <Text style={styles.approvalIcon}>🎨</Text>
             <Text style={styles.approvalTitle}>Ready to Generate?</Text>
             <Text style={styles.approvalSubtitle}>
-              ARIA will create a photorealistic render of your redesigned{' '}
+              Decora will create a photorealistic render of your redesigned{' '}
               {project.roomType.replace('_', ' ')} based on this brief.
             </Text>
             <View style={styles.approvalStats}>

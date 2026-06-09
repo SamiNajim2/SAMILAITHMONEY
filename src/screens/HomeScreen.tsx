@@ -14,8 +14,8 @@ import * as Haptics from 'expo-haptics';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../types';
 import { useProjectStore } from '../store/projectStore';
+import { useAuthStore } from '../store/authStore';
 import ProjectCard from '../components/ProjectCard';
-import GenerationCounter from '../components/GenerationCounter';
 import { colors, gradients, spacing, typography, borderRadius, shadows } from '../theme';
 
 type Props = {
@@ -25,7 +25,8 @@ type Props = {
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 export default function HomeScreen({ navigation }: Props) {
-  const { projects, user, deleteProject } = useProjectStore();
+  const { projects, deleteProject } = useProjectStore();
+  const { profile, user } = useAuthStore();
   const fabScale = useSharedValue(1);
 
   const fabStyle = useAnimatedStyle(() => ({
@@ -70,8 +71,6 @@ export default function HomeScreen({ navigation }: Props) {
     [deleteProject],
   );
 
-  const remaining = user.generationsLimit - user.generationsUsed;
-
   return (
     <View style={styles.container}>
       <SafeAreaView edges={['top']} style={styles.safeTop}>
@@ -80,9 +79,11 @@ export default function HomeScreen({ navigation }: Props) {
             <Text style={styles.greeting}>Good morning ✨</Text>
             <Text style={styles.headerTitle}>Your Designs</Text>
           </View>
-          <Pressable onPress={() => navigation.navigate('Subscription')} style={styles.avatarBtn}>
+          <Pressable onPress={() => navigation.navigate('Account')} style={styles.avatarBtn}>
             <LinearGradient colors={gradients.primary as any} style={styles.avatar}>
-              <Text style={styles.avatarText}>U</Text>
+              <Text style={styles.avatarText}>
+                {(user?.email?.[0] ?? 'U').toUpperCase()}
+              </Text>
             </LinearGradient>
           </Pressable>
         </Animated.View>
@@ -94,7 +95,17 @@ export default function HomeScreen({ navigation }: Props) {
         showsVerticalScrollIndicator={false}
       >
         <Animated.View entering={FadeInDown.delay(150)}>
-          <GenerationCounter user={user} onUpgrade={() => navigation.navigate('Subscription')} />
+          <Pressable onPress={() => navigation.navigate('Subscription')} style={styles.creditsBar}>
+            <View style={styles.creditsInfo}>
+              <Text style={styles.creditsCount}>{profile?.credits ?? 0}</Text>
+              <Text style={styles.creditsLabel}> credits remaining</Text>
+            </View>
+            <View style={[styles.planChip, profile?.subscription_status === 'active' ? styles.planChipPro : styles.planChipFree]}>
+              <Text style={[styles.planChipText, profile?.subscription_status === 'active' ? styles.planChipTextPro : styles.planChipTextFree]}>
+                {profile?.subscription_status === 'active' ? 'Pro' : 'Free'}
+              </Text>
+            </View>
+          </Pressable>
         </Animated.View>
 
         {projects.length === 0 ? (
@@ -193,6 +204,53 @@ const styles = StyleSheet.create({
     ...typography.label,
     color: colors.textSecondary,
     marginBottom: spacing.sm,
+  },
+  creditsBar: {
+    backgroundColor: colors.card,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  creditsInfo: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  creditsCount: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  creditsLabel: {
+    ...typography.bodySmall,
+    color: colors.textSecondary,
+  },
+  planChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+  },
+  planChipFree: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+  },
+  planChipPro: {
+    backgroundColor: colors.primary + '22',
+    borderColor: colors.primary + '66',
+  },
+  planChipText: {
+    ...typography.label,
+  },
+  planChipTextFree: {
+    color: colors.textSecondary,
+  },
+  planChipTextPro: {
+    color: colors.primary,
   },
   emptyState: {
     alignItems: 'center',
