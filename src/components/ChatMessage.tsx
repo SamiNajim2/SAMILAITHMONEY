@@ -22,11 +22,13 @@ export default function ChatMessageComponent({ message, onImagePress }: ChatMess
       style={[styles.container, isUser ? styles.userContainer : styles.aiContainer]}
     >
       {!isUser && (
-        <Image
-          source={require('../../assets/icon.png')}
-          style={styles.avatar}
-          resizeMode="contain"
-        />
+        <View style={styles.avatarWrapper}>
+          <Image
+            source={require('../../assets/logo.png')}
+            style={styles.avatar}
+            resizeMode="cover"
+          />
+        </View>
       )}
 
       <View style={[styles.messageWrapper, isUser ? styles.userMessageWrapper : styles.aiMessageWrapper]}>
@@ -69,7 +71,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginBottom: spacing.md,
     paddingHorizontal: spacing.md,
-    alignItems: 'flex-end',
+    alignItems: 'flex-start',
     gap: spacing.sm,
   },
   userContainer: {
@@ -78,13 +80,18 @@ const styles = StyleSheet.create({
   aiContainer: {
     justifyContent: 'flex-start',
   },
-  avatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
+  avatarWrapper: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    overflow: 'hidden',
     flexShrink: 0,
+  },
+  avatar: {
+    width: 54,
+    height: 54,
+    marginTop: -9,
+    marginLeft: -9,
   },
   avatarText: {
     color: colors.background,
